@@ -1,4 +1,4 @@
-# chonkengine-dual-sparks
+# chonkengine-mlx
 
 ## Apple Silicon
 

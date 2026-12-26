@@ -54,6 +54,11 @@ curl -fsS http://127.0.0.1:8002/v1/chat/completions \
   -d '{"model":"mistral-5-nano","messages":[{"role":"user","content":"What is 29 times 31?"}],"temperature":0,"reasoning_effort":"low","max_tokens":256}'
 ```
 
+For clients that still use an older model name, pass `--model-alias old-name`
+to the server. Repeat the option for additional names. The server lists the
+canonical model first in `/v1/models` and includes its ID as the `parent` of each
+alias. All names share the same loaded weights and generation queue.
+
 Add `--vision` at startup to accept image inputs. Stop the server with Ctrl-C
 to release the model. Run either app with `--help` for supported options.
 

@@ -290,23 +290,21 @@ void HttpServer::register_routes() {
 
 void HttpServer::handle_models(const httplib::Request&, httplib::Response& res) const {
     res.set_content(
-        make_models_list(options_.model_id, unix_time_now(), options_.engine.max_context),
+        make_models_list(options_.model_id, unix_time_now(), options_.engine.max_context,
+                         options_.model_aliases),
         "application/json");
 }
 
 void HttpServer::handle_model(const httplib::Request& req, httplib::Response& res) const {
     const std::string id = req.matches.size() > 1 ? req.matches[1].str() : std::string();
-    if (id != options_.model_id) {
-        ApiError error;
-        error.status  = 404;
-        error.type    = "invalid_request_error";
-        error.code    = "model_not_found";
-        error.message = "model '" + id + "' not found";
-        write_openai_error(res, error);
+    try {
+        validate_openai_model(id, options_.model_id, options_.model_aliases);
+    } catch (const ApiException& error) {
+        write_openai_error(res, error.error());
         return;
     }
     res.set_content(
-        make_model_object(options_.model_id, unix_time_now(), options_.engine.max_context),
+        make_model_object(id, unix_time_now(), options_.engine.max_context, options_.model_id),
         "application/json");
 }
 
@@ -563,7 +561,8 @@ void HttpServer::handle_tokenize(const httplib::Request& req, httplib::Response&
                 write_openai_error(res, error);
                 return;
             }
-            validate_openai_model(body.at("model").get<std::string>(), options_.model_id);
+            validate_openai_model(body.at("model").get<std::string>(), options_.model_id,
+                                  options_.model_aliases);
         }
 
         const bool has_text   = body.contains("text") && !body.at("text").is_null();

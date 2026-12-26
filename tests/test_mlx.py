@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.error
 import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "mlx"))
@@ -135,7 +136,8 @@ class TestMLX(unittest.TestCase):
 
             server = subprocess.Popen([os.environ["CHONKENGINE_TEST_SERVE"], "--model-dir", tmp,
                                        "--host", "127.0.0.1", "--port", str(port),
-                                       "--ctx", "512", "--prefill-chunk", "16"])
+                                       "--ctx", "512", "--prefill-chunk", "16",
+                                       "--model-alias", "legacy", "--model-alias", "second"])
             try:
                 deadline = time.monotonic() + 90
                 while time.monotonic() < deadline:
@@ -152,7 +154,19 @@ class TestMLX(unittest.TestCase):
                 self.assertFalse(info["enable_session_radix_cache"])
                 self.assertEqual(info["context_length"], 512)
                 self.assertEqual(info["max_running_requests"], 1)
-                toks = request("/tokenize", {"text": "Testing the MLX backend"})
+                models = request("/v1/models")["data"]
+                self.assertEqual([m["id"] for m in models], ["mistral-5-nano", "legacy", "second"])
+                self.assertEqual(request("/v1/models/legacy")["parent"], "mistral-5-nano")
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    request("/v1/models/unknown")
+                self.assertEqual(error.exception.code, 404)
+                chat = {"model": "legacy", "max_tokens": 1, "temperature": 0,
+                        "messages": [{"role": "user", "content": "hello"}]}
+                self.assertEqual(request("/v1/chat/completions", chat)["model"], "legacy")
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    request("/v1/chat/completions", dict(chat, model="unknown"))
+                self.assertEqual(error.exception.code, 404)
+                toks = request("/tokenize", {"text": "Testing the MLX backend", "model": "second"})
                 self.assertGreater(toks["count"], 0)
                 self.assertEqual(toks["count"], len(toks["tokens"]))
             finally:

@@ -2,6 +2,7 @@
 // chonkengine changes: chonkengine engine flags, defaults port 8002 / model id qwen3.8-flash-next.
 #include "serve/serve_options.h"
 
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -17,6 +18,7 @@ std::string serve_usage_text(const char* argv0) {
            "  --port N                  port (default 8002)\n"
            "  --api-key KEY             require 'Authorization: Bearer KEY'\n"
            "  --model-id ID             public model id (default mistral-5-nano)\n"
+           "  --model-alias ID          additional name for the same loaded model (repeatable)\n"
            "  --max-pending N           queued requests besides running ones (default 128)\n"
            "  --pending-timeout-ms N    queue wait limit in ms (default 600000)\n"
            "  --max-request-mib N       request body limit (default 64)\n"
@@ -74,6 +76,12 @@ ServeOptions parse_serve_options(int argc, char** argv) {
             if (options.model_id.empty()) {
                 throw std::invalid_argument("--model-id must not be empty");
             }
+        } else if (arg == "--model-alias") {
+            std::string alias = value("--model-alias");
+            auto& aliases = options.model_aliases;
+            if (alias.empty() || std::find(aliases.begin(), aliases.end(), alias) != aliases.end())
+                throw std::invalid_argument("--model-alias requires a unique nonempty name");
+            aliases.push_back(alias);
         } else if (arg == "--max-pending") {
             options.engine.max_pending_requests =
                 static_cast<std::uint32_t>(parse_nonnegative_int(value("--max-pending"),
@@ -140,6 +148,9 @@ ServeOptions parse_serve_options(int argc, char** argv) {
     if (options.engine.pending_timeout_ms == 0) {
         throw std::invalid_argument("--pending-timeout-ms must be positive");
     }
+    const auto& aliases = options.model_aliases;
+    if (std::find(aliases.begin(), aliases.end(), options.model_id) != aliases.end())
+        throw std::invalid_argument("--model-alias must differ from --model-id");
     validate_engine_options(options.engine);
     return options;
 }

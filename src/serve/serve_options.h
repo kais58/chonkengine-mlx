@@ -37,6 +37,7 @@ struct ServeOptions {
     int port         = 8002;
     std::string api_key; // empty => no auth
     std::string model_id = std::string(kDefaultModelId);
+    std::vector<std::string> model_aliases;
     std::uint32_t log_stats_interval_ms = 5000; // 0 disables periodic Engine stats logs
     std::size_t max_request_bytes       = kDefaultMaxRequestBytes;
     std::optional<bool> enable_thinking;

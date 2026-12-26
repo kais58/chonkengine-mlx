@@ -5,6 +5,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdio>
@@ -40,27 +41,25 @@ std::string responses_identifier(std::string_view prefix) {
 
 using Json = nlohmann::json;
 
+static Json model_entry(const std::string& id, std::int64_t created, std::uint32_t max_model_len,
+                        const std::string& canonical_id) {
+    Json entry = {{"id", id}, {"object", "model"}, {"created", created},
+                  {"owned_by", "chonkengine"}, {"max_model_len", max_model_len}};
+    if (id != canonical_id) entry["parent"] = canonical_id;
+    return entry;
+}
+
 std::string make_models_list(const std::string& model_id, std::int64_t created,
-                             std::uint32_t max_model_len) {
-    // vLLM/llama.cpp-compatible discovery metadata for the configured per-request context limit.
-    const Json payload = {{"object", "list"},
-                          {"data", Json::array({Json{{"id", model_id},
-                                                     {"object", "model"},
-                                                     {"created", created},
-                                                     {"owned_by", "chonkengine"},
-                                                     {"max_model_len", max_model_len}}})}};
-    return payload.dump();
+                             std::uint32_t max_model_len, const std::vector<std::string>& aliases) {
+    auto data = Json::array({model_entry(model_id, created, max_model_len, model_id)});
+    for (const auto& alias : aliases)
+        data.push_back(model_entry(alias, created, max_model_len, model_id));
+    return Json{{"object", "list"}, {"data", std::move(data)}}.dump();
 }
 
 std::string make_model_object(const std::string& model_id, std::int64_t created,
-                              std::uint32_t max_model_len) {
-    // vLLM/llama.cpp-compatible discovery metadata for the configured per-request context limit.
-    const Json payload = {{"id", model_id},
-                          {"object", "model"},
-                          {"created", created},
-                          {"owned_by", "chonkengine"},
-                          {"max_model_len", max_model_len}};
-    return payload.dump();
+                              std::uint32_t max_model_len, const std::string& canonical_id) {
+    return model_entry(model_id, created, max_model_len, canonical_id).dump();
 }
 
 std::string make_error_body(const ApiError& error) {
@@ -76,8 +75,10 @@ std::int64_t unix_time_now() {
         .count();
 }
 
-void validate_openai_model(std::string_view requested, std::string_view available) {
-    if (requested == available) { return; }
+void validate_openai_model(std::string_view requested, std::string_view available,
+                           const std::vector<std::string>& aliases) {
+    if (requested == available || std::find(aliases.begin(), aliases.end(), requested) != aliases.end())
+        return;
     ApiError error;
     error.status  = 404;
     error.type    = "invalid_request_error";
