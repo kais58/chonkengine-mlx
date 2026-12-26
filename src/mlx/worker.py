@@ -20,7 +20,7 @@ from omlx.patches.mistral_large5.model import Model
 VOCAB = 262144
 
 
-def load_checkpoint(path, vision):
+def load_checkpoint(path, vision, *, mtp=False):
     path = Path(path)
     config = json.loads((path / "config.json").read_text())
     if (config.get("model_type") != "mistral_large5"
@@ -41,13 +41,18 @@ def load_checkpoint(path, vision):
     print(f"MLX {mx.__version__} on {mx.device_info()['device_name']}, "
           f"loading {len(expected)} shards (vision={vision})", file=sys.stderr)
     cfg = ModelConfig.from_dict(config)
-    skip = ("language_model.mtp.",)
+    skip = () if mtp else ("language_model.mtp.",)
+    if mtp and (not cfg.text_config.mtp_config or
+                not any(k.startswith("language_model.mtp.") for k in index["weight_map"])):
+        raise ValueError("Checkpoint does not include an MTP head")
     if not vision:
         cfg.vision_config = None
         skip += ("vision_tower.", "multi_modal_projector.")
     elif cfg.vision_config is None:
         raise ValueError("Checkpoint has no vision tower")
     model = Model(cfg)
+    if mtp:
+        model.language_model.attach_mtp()
     weights = {}
     for shard in sorted(expected):
         print(f"Loading {shard}", file=sys.stderr)
@@ -124,6 +129,7 @@ class Prefix:
     def __init__(self):
         self.ids = []
         self.states = None
+        self.draft = None
 
     def restore(self, ids, layers):
         n = len(self.ids)
@@ -135,9 +141,17 @@ class Prefix:
             return n
         return 0
 
-    def save(self, ids, layers):
+    def save(self, ids, layers, head=None, last_hidden=None):
         self.ids = ids
         self.states = copy_states(layers)
+        self.draft = (copy_states(head), last_hidden) if head else None
+
+    def restore_head(self, head):
+        states, last_hidden = self.draft
+        for layer, state in zip(head, states, strict=True):
+            layer.state = state
+        self.draft = (copy_states(head), last_hidden)
+        return last_hidden
 
 
 class Decode:
@@ -153,6 +167,7 @@ class Decode:
         chunk = request["chunk"]
         self.save_at = min(len(self.prompt) - 1, 8192) // chunk * chunk
         self.token = None
+        self.stats = dict(plain=0, rounds=0, accepted=0)
         if request["images"]:
             pixels = [unpack_image(image) for image in request["images"]]
             self.embeds = model.get_input_embeddings(
@@ -179,8 +194,94 @@ class Decode:
             self.prefix.save(self.prompt[:self.offset], self.cache)
 
     def step(self, mask):
+        self.stats["plain"] += 1
         self.token = self.sampler(self.forward(1, False), mask)
         return self.token
+
+
+class MtpDecode(Decode):
+    """One greedy proposal per round. The frontend still owns every output step."""
+
+    def __init__(self, model, request, prefix):
+        super().__init__(model, request, prefix)
+        self.remaining = request["limit"]
+        self.head = self.lm.make_mtp_cache()
+        self.history = self.prefix.restore_head(self.head) if self.offset else None
+        self.pending = None
+        self.committed = []
+
+    def prefill(self, count):
+        end = self.offset + count
+        ids = self.ids[:, self.offset:end]
+        hidden = self.lm.model(ids, cache=self.cache)
+        # Pair h[i] with token i+1, leaving the last state for the next chunk.
+        # A saved prefix must never depend on its original continuation.
+        prev = hidden[:, :-1]
+        if self.history is None:
+            ids = ids[:, 1:]
+        else:
+            prev = mx.concatenate([self.history, prev], axis=1)
+        if ids.shape[1]:
+            self.lm.mtp(self.lm.model.embed_tokens(ids), prev, cache=self.head)
+        self.history = mx.contiguous(hidden[:, -1:])
+        self.offset = end
+        mx.eval(self.history, [layer.state for layer in self.cache + self.head])
+        if self.prefix and end == self.save_at:
+            self.prefix.save(self.prompt[:end], self.cache, self.head, self.history)
+
+    def draft(self, feed):
+        scores = self.lm.mtp_forward(self.history, feed, self.head, logits_keep=1)
+        return mx.argmax(scores).astype(mx.int32).reshape(1, 1)
+
+    def step(self, mask):
+        self.remaining -= 1
+        if self.pending is not None:
+            # Apply the new mask only after C++ has published the previous token.
+            self.token = self.sampler(self.pending, mask)
+            self.pending = None
+            self.committed.append(self.token)
+        elif self.token is None:
+            ids = self.ids[:, -1:]
+            if self.history is not None:
+                self.lm.mtp(self.lm.model.embed_tokens(ids), self.history, cache=self.head)
+            out = self.lm(ids, cache=self.cache, return_hidden=True)
+            self.token = self.sampler(out.logits, mask)
+            self.history = out.hidden_states
+            self.committed = [self.token]
+            self.stats["plain"] += 1
+        elif not self.remaining:
+            # Never verify beyond the context or output limit.
+            return super().step(mask)
+        else:
+            feed = mx.array([self.committed], mx.int32)
+            guess = self.draft(feed)
+            mx.async_eval(guess)
+            block = mx.concatenate([feed[:, -1:], guess], axis=1)
+            out = self.lm(block, cache=self.cache, return_hidden=True)
+            self.token = self.sampler(out.logits[:, :1], mask)
+            self.stats["rounds"] += 1
+            self.committed = [self.token]
+            if self.token == guess.item():
+                self.stats["accepted"] += 1
+                self.history = out.hidden_states
+                self.pending = out.logits[:, 1:]
+            else:
+                # Rewind both sparse attention KV and the recurrent GDP layers.
+                self.lm.rollback_speculative_cache(self.cache, out.gdn_states, 0, 2)
+                self.history = out.hidden_states[:, :1]
+        return self.token
+
+
+def start_decode(model, req, prefix):
+    if req.get("mtp"):
+        # A plain checkpoint has no paired draft history. Preserve its prefill
+        # savings and finish this request using ordinary decode.
+        n = len(prefix.ids)
+        plain_hit = (req["reuse"] and n and prefix.draft is None and
+                     len(req["prompt"]) > n and req["prompt"][:n] == prefix.ids)
+        if not plain_hit:
+            return MtpDecode(model, req, prefix)
+    return Decode(model, req, prefix)
 
 
 def serve(conn):
@@ -193,16 +294,17 @@ def serve(conn):
             op = req["op"]
             result = None
             if op == "load":
-                model = load_checkpoint(req["path"], req["vision"])
+                model = load_checkpoint(req["path"], req["vision"], mtp=req.get("mtp", False))
                 result = weight_sizes(model)
             elif op == "start":
-                decode = Decode(model, req, prefix)
+                decode = start_decode(model, req, prefix)
                 result = decode.offset
             elif op == "prefill":
                 decode.prefill(req["count"])
             elif op == "step":
                 result = decode.step(req.get("mask"))
             elif op == "end":
+                result = decode.stats
                 decode = None
             else:
                 raise ValueError("Unknown MLX operation")

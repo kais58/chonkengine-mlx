@@ -308,11 +308,15 @@ void test_mtp_overlay_cli_flag() {
     REQUIRE(!opts.engine.enable_vision);
     REQUIRE(opts.engine.speculative.backend == SpeculativeBackend::None);
     REQUIRE(parse_vec({"chonkengine-serve", "--model-dir", "/tmp/m5", "--vision"}).engine.enable_vision);
-    for (auto flag : {"--mtp-overlay", "--spec", "--tp-size", "--max-running"}) {
+    const auto mtp = parse_vec({"chonkengine-serve", "--model-dir", "/tmp/m5", "--spec", "mtp",
+                                "--mtp-drafts", "1"});
+    REQUIRE(mtp.engine.speculative.backend == SpeculativeBackend::Mtp);
+    REQUIRE(mtp.engine.speculative.max_mtp_drafts == 1);
+    for (auto flag : {"--mtp-overlay", "--spec", "--tp-size", "--max-running", "--mtp-drafts"}) {
         bool rejected = false;
         try {
             (void)parse_vec({"chonkengine-serve", "--model-dir", "/tmp/m5", flag,
-                             std::string(flag) == "--spec" ? "mtp" : "2"});
+                             std::string(flag) == "--spec" ? "lookup" : "2"});
         } catch (const std::invalid_argument&) {
             rejected = true;
         }

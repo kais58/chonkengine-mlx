@@ -62,11 +62,35 @@ alias. All names share the same loaded weights and generation queue.
 Add `--vision` at startup to accept image inputs. Stop the server with Ctrl-C
 to release the model. Run either app with `--help` for supported options.
 
+## Optional depth-1 speculative decoding
+
+Add `--spec mtp` to the CLI or server to load the checkpoint's built-in MTP
+head. On the CLI add `--greedy`, or request `"temperature": 0` over HTTP.
+The default is `--spec none`. The only supported draft depth is one.
+Loading the head and its Q4 draft projection adds about 2.1 GiB on the
+pinned checkpoint, plus the draft cache. The base model verifies every
+proposal with its full vocabulary. No overlay or separate model is needed.
+
+The worker drafts for greedy text with at least three output positions.
+Sampling, repetition/frequency/presence penalties, images, structured JSON,
+forced or restricted tools and explicit thinking budgets use ordinary
+decoding. A hit on a prefix saved by ordinary decoding also keeps that
+request on the ordinary path. Streaming, masking, stop conditions and
+cancellation still run per token. Batched Metal arithmetic may round
+differently from single-token execution, so check representative prompts
+before relying on identical output.
+
+Use `/get_server_info` to check `speculative_backend` and `mtp_drafts`.
+The counters `chonkengine_mtp_rounds_total`, `chonkengine_mtp_drafted_tokens_total`
+and `chonkengine_mtp_accepted_tokens_total` in `/metrics` update on completion.
+Restart with `--spec none` and remove any `--mtp-drafts` flag to disable the
+head and reclaim memory.
+
 ## Execution limits
 
 - One Metal device runs one generation at a time. Concurrent HTTP requests queue
-  in submission order. The MLX build supports `--max-running 1` and `--spec none`.
-  Tensor parallelism, MTP drafts, CUDA profiling and NVIDIA benchmarks are disabled.
+  in submission order. The MLX build supports `--max-running 1`.
+  Tensor parallelism, CUDA profiling and NVIDIA benchmarks are disabled.
 - The defaults are `--ctx 8192` and `--prefill-chunk 256`. The context includes
   generated tokens. Monitor memory pressure before raising either value.
 - The worker retains one text prefix checkpoint at a complete prefill chunk

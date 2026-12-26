@@ -498,6 +498,8 @@ void HttpServer::handle_get_server_info(const httplib::Request&, httplib::Respon
         {"tool_call_parser", "mistral"},
 #ifdef CHONKENGINE_MLX
         {"enable_session_radix_cache", false},
+        {"speculative_backend", speculative_backend_name(options_.engine.speculative.backend)},
+        {"mtp_drafts", options_.engine.speculative.backend == SpeculativeBackend::Mtp ? 1 : 0},
         {"version", "chonkengine-mlx"},
 #else
         {"enable_session_radix_cache", true},

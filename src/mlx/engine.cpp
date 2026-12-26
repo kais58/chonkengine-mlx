@@ -75,15 +75,17 @@ public:
         frontend(text::Frontend::load(options.model_dir, {options.max_context})) {
         const auto start = Clock::now();
         if (options.tp_size != 1 || options.device != 0 || options.prefill_chunk == 0 ||
-            options.speculative.backend == SpeculativeBackend::Mtp ||
-            options.speculative.backend == SpeculativeBackend::Lookup)
-            throw StartupError("MLX requires one local device, positive prefill chunk and no drafts");
+            options.speculative.backend == SpeculativeBackend::Lookup ||
+            options.speculative.max_mtp_drafts > 1 || !options.mtp_overlay.empty())
+            throw StartupError("MLX requires one local device and supports only stock depth-1 MTP");
         options.max_running_requests = 1;
-        options.speculative.backend = SpeculativeBackend::None;
+        const bool mtp = options.speculative.backend == SpeculativeBackend::Mtp;
+        options.speculative.backend = mtp ? SpeculativeBackend::Mtp : SpeculativeBackend::None;
+        options.speculative.max_mtp_drafts = mtp ? 1 : 0;
         options.kv_cache = KvCacheStorage::BF16;
         options.use_cuda_graph = false;
         const auto info = worker.call({{"op", "load"}, {"path", options.model_dir.string()},
-                                       {"vision", options.enable_vision}});
+                                       {"vision", options.enable_vision}, {"mtp", mtp}});
         memory.device_total_bytes = info.at("total");
         memory.dense_weight_bytes = info.at("dense");
         memory.expert_weight_bytes = info.at("experts");
@@ -129,6 +131,7 @@ public:
     Clock::time_point deadline;
     std::uint32_t limit;
     bool active = false;
+    bool allow_mtp = false;
 
     // A dropped request releases its slot even if the HTTP connection closes
     // before the server calls wait(). No worker I/O is done under the queue lock.
@@ -165,13 +168,20 @@ public:
         result.prompt = summary;
         const auto start = Clock::now();
         auto start_message = start_request(prompt, sampling);
+        start_message["mtp"] = allow_mtp;
+        start_message["limit"] = limit;
         start_message["reuse"] = prompt.allow_prefix_reuse;
         start_message["chunk"] = owner->options.prefill_chunk;
         result.reused_prompt_tokens = worker.call(start_message).get<std::uint32_t>();
         struct End {
             mlx::Worker& worker;
+            bool closed = false;
+            Json finish() {
+                closed = true;
+                return worker.call({{"op", "end"}});
+            }
             ~End() {
-                if (!worker.failed()) {
+                if (!closed && !worker.failed()) {
                     try { worker.call({{"op", "end"}}); } catch (...) { /* worker records failure */ }
                 }
             }
@@ -232,7 +242,16 @@ public:
             }
         }
         if (result.finish_reason == FinishReason::None) result.finish_reason = reason;
-        result.speculative.plain_steps = result.generated_token_ids.size();
+        const auto counters = end.finish();
+        auto& spec = result.speculative;
+        spec.plain_steps = counters.at("plain");
+        if (const auto rounds = counters.at("rounds").get<std::uint64_t>()) {
+            spec.backend = SpeculativeBackend::Mtp;
+            spec.mtp_rounds = spec.rounds = rounds;
+            spec.mtp_drafted = spec.drafted_tokens = rounds;
+            spec.mtp_accepted = spec.accepted_tokens = counters.at("accepted");
+            spec.accepted_per_position = {spec.accepted_tokens};
+        }
         result.reasoning_tokens = session.reasoning_tokens();
         result.thinking = session.thinking_stats();
         result.matched_stop_string = session.matched_stop_string();
@@ -255,8 +274,15 @@ public:
             stats.cache_hit_rate = static_cast<double>(stats.reused_prompt_tokens) / stats.total_prompt_tokens;
             stats.prefill_chunks_total += (total - reused - 1 + chunk - 1) / chunk + 1;
             stats.committed_decode_tokens += result.generated_token_ids.size();
-            stats.decode_steps += result.generated_token_ids.size();
-            stats.plain_rounds[static_cast<std::size_t>(PlainCause::Off)] += result.speculative.plain_steps;
+            stats.decode_steps += spec.plain_steps + spec.rounds;
+            stats.mtp_rounds += spec.mtp_rounds;
+            stats.mtp_drafted_tokens += spec.mtp_drafted;
+            stats.mtp_accepted_tokens += spec.mtp_accepted;
+            if (stats.mtp_rounds)
+                stats.accepted_tokens_per_round_mtp =
+                    static_cast<double>(stats.mtp_accepted_tokens) / stats.mtp_rounds;
+            const auto cause = spec.rounds ? PlainCause::Width : PlainCause::Off;
+            stats.plain_rounds[static_cast<std::size_t>(cause)] += spec.plain_steps;
             stats.prefill_seconds += times.prefill_seconds;
             stats.decode_seconds += times.decode_seconds;
         }
@@ -334,6 +360,13 @@ GenerationHandle Engine::submit(PreparedPrompt pp, RequestOptions opts, OutputCo
     state->limit = requested ? std::min(requested, cap - count) : cap - count;
     state->sampling = impl_->frontend.resolve_sampling(exec.sampling, state->summary.starts_in_reasoning,
                                                         options().seed.value_or(std::random_device{}()));
+    const auto& s = state->sampling;
+    state->allow_mtp = impl_->options.speculative.backend == SpeculativeBackend::Mtp &&
+        state->limit >= 3 && !state->prompt.has_vision() && s.temperature == 0.0F &&
+        s.presence_penalty == 0.0F && s.frequency_penalty == 0.0F && s.repetition_penalty == 1.0F &&
+        !exec.response_format.is_constrained() && !exec.thinking.budget.has_value() &&
+        !opts.output.require_tool_call && opts.output.forced_tool_name.empty() &&
+        opts.output.allowed_tool_names.empty() && !opts.output.disallow_tool_calls;
     state->session = impl_->frontend.make_output_session(state->prompt, opts.stop, opts.output,
                                                         exec.thinking);
     state->session.validate_generation_capacity(state->limit);
