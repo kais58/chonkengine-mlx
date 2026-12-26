@@ -91,6 +91,12 @@ bool parse_engine_flag(std::string_view arg, const RequireValue& value, EngineOp
         options.prefill_chunk = parse_u32(value("--prefill-chunk"), "prefill-chunk");
     } else if (arg == "--spec") {
         options.speculative.backend = parse_spec_backend(value("--spec"));
+#ifdef CHONKENGINE_MLX
+    } else if (arg == "--vision" || arg == "--no-vision") {
+        options.enable_vision = arg == "--vision";
+    } else if (arg == "--max-running") {
+        options.max_running_requests = parse_u32(value("--max-running"), "max-running");
+#else
     } else if (arg == "--mtp-drafts") {
         options.speculative.max_mtp_drafts = parse_u32(value("--mtp-drafts"), "mtp-drafts");
     } else if (arg == "--mtp-overlay") {
@@ -143,6 +149,7 @@ bool parse_engine_flag(std::string_view arg, const RequireValue& value, EngineOp
         options.snapshots = parse_u32(value("--snapshots"), "snapshots");
     } else if (arg == "--device") {
         options.device = parse_nonnegative_int(value("--device"), "device");
+#endif
     } else {
         return false;
     }
@@ -181,6 +188,12 @@ void validate_engine_options(const EngineOptions& options) {
     if (options.prefill_chunk == 0 || options.prefill_chunk % 8 != 0 || options.prefill_chunk > 2048) {
         throw std::invalid_argument("--prefill-chunk must be a positive multiple of 8 and <= 2048");
     }
+#ifdef CHONKENGINE_MLX
+    if (options.max_running_requests != 1 || options.speculative.backend != SpeculativeBackend::None)
+        throw std::invalid_argument("MLX requires --max-running 1 and --spec none");
+    if (options.max_context > 1048576)
+        throw std::invalid_argument("--ctx exceeds the model context");
+#endif
     if (options.read_threads < 1 || options.read_threads > 64) {
         throw std::invalid_argument("--read-threads must be in [1,64]");
     }
@@ -205,6 +218,13 @@ void validate_engine_options(const EngineOptions& options) {
 }
 
 std::string engine_flags_usage() {
+#ifdef CHONKENGINE_MLX
+    return "  --model-dir PATH          NemoChonk MLX checkpoint with tekken.json (required)\n"
+           "  --ctx N                   maximum context tokens (default 8192)\n"
+           "  --prefill-chunk N         multiple of 8 up to 2048 (default 256)\n"
+           "  --vision                  load the Pixtral encoder (default off)\n"
+           "  --spec none --max-running 1   single-stream Metal inference\n";
+#else
     return "  --model-dir PATH          Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview) dir (required)\n"
            "  --ctx N                   max context tokens (default 1048576)\n"
            "  --prefill-chunk N         prefill chunk tokens, multiple of 8 (default 2048)\n"
@@ -230,6 +250,7 @@ std::string engine_flags_usage() {
            "  --gdp-checkpoints N       GDP checkpoint slots (0 = auto-size)\n"
            "  --read-threads N          safetensors loader threads (default 8)\n"
            "  --device N                CUDA device (default 0)\n";
+#endif
 }
 
 std::string sampling_flags_usage() {

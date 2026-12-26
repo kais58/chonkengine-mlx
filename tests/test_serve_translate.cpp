@@ -301,10 +301,29 @@ void test_mtp_overlay_cli_flag() {
         return parse_serve_options(static_cast<int>(argv.size()), argv.data());
     };
 
+#ifdef CHONKENGINE_MLX
+    const auto opts = parse_vec({"chonkengine-serve", "--model-dir", "/tmp/m5"});
+    REQUIRE(opts.engine.max_running_requests == 1);
+    REQUIRE(opts.engine.max_context == 8192);
+    REQUIRE(!opts.engine.enable_vision);
+    REQUIRE(opts.engine.speculative.backend == SpeculativeBackend::None);
+    REQUIRE(parse_vec({"chonkengine-serve", "--model-dir", "/tmp/m5", "--vision"}).engine.enable_vision);
+    for (auto flag : {"--mtp-overlay", "--spec", "--tp-size", "--max-running"}) {
+        bool rejected = false;
+        try {
+            (void)parse_vec({"chonkengine-serve", "--model-dir", "/tmp/m5", flag,
+                             std::string(flag) == "--spec" ? "mtp" : "2"});
+        } catch (const std::invalid_argument&) {
+            rejected = true;
+        }
+        REQUIRE(rejected);
+    }
+#else
     const ServeOptions opts =
         parse_vec({"chonkengine-serve", "--model-dir", "/tmp/m5", "--mtp-overlay",
                    "/tmp/eagle3_ttt.safetensors"});
     REQUIRE(opts.engine.mtp_overlay == "/tmp/eagle3_ttt.safetensors");
+#endif
 
     bool rejected_empty = false;
     try {

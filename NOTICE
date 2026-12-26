@@ -1,3 +1,10 @@
+Apple Silicon fork of chonkengine-dual-sparks
+https://github.com/totally-tim/chonkengine-dual-sparks
+This fork adds an MLX engine, Python worker, setup and download tools, and tests.
+It modifies the build, application options, test configuration and documentation.
+The MLX build imports the Mistral Large 5 implementation from oMLX
+(https://github.com/jundot/omlx). See docs/mlx.md for dependencies and model sources.
+
 chonkengine-dual-sparks
 A C++20/CUDA superkernel inference engine for Mistral 5 Nano (NemoChonk-Nano-95B-A7B-Preview)
 running TP=2 across two NVIDIA DGX Spark systems (GB10, sm_121a) over RoCEv2, plus single-GPU

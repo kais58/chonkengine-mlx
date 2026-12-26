@@ -353,7 +353,9 @@ def main() -> None:
             "messages": [{"role": "user", "content": "2+2=? One digit."}],
             "reasoning_effort": "medium",
             "temperature": 0.0,
-            "max_tokens": 64,
+            # Reasoning counts against max_tokens. The oQ3e checkpoint
+            # can spend more than 64 tokens before emitting the digit.
+            "max_tokens": 256,
         },
     )
     d_off, _ = req(

@@ -1,5 +1,5 @@
 # Modified for chonkengine-dual-sparks from qwengine-dual-sparks/cmake/Dependencies.cmake. See NOTICE.
-if(NOT CHONKENGINE_CPU_ONLY)
+if(CMAKE_CUDA_COMPILER_LOADED)
   find_package(CUDAToolkit REQUIRED)
 endif()
 find_package(Threads REQUIRED)

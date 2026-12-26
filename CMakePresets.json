@@ -3,6 +3,17 @@
   "cmakeMinimumRequired": { "major": 3, "minor": 28, "patch": 0 },
   "configurePresets": [
     {
+      "name": "mlx",
+      "displayName": "Apple Silicon (MLX / Metal)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-mlx",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CHONKENGINE_MLX": "ON",
+        "CHONKENGINE_BUILD_TESTS": "ON"
+      }
+    },
+    {
       "name": "spark",
       "displayName": "DGX Spark (GB10 sm_121a) using system CUDA toolkit",
       "binaryDir": "${sourceDir}/build",
@@ -56,6 +67,7 @@
     }
   ],
   "buildPresets": [
+    { "name": "mlx", "configurePreset": "mlx" },
     { "name": "spark", "configurePreset": "spark" },
     { "name": "spark-dev", "configurePreset": "spark-dev" },
     { "name": "blackwell", "configurePreset": "blackwell" },
@@ -63,6 +75,7 @@
     { "name": "cpu-dev", "configurePreset": "cpu-dev" }
   ],
   "testPresets": [
+    { "name": "mlx", "configurePreset": "mlx", "output": { "outputOnFailure": true } },
     {
       "name": "spark-dev",
       "configurePreset": "spark-dev",

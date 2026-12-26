@@ -8,7 +8,9 @@
 #   engine   -> chonkengine_engine
 #   serve    -> chonkengine_serve
 
-if(CHONKENGINE_CPU_ONLY)
+if(CHONKENGINE_MLX)
+  set(_components text cache mlx serve)
+elseif(CHONKENGINE_CPU_ONLY)
   set(_components text cache serve)
 elseif(CHONKENGINE_SMOKE_ONLY)
   set(_components core comm cache kernels text model)

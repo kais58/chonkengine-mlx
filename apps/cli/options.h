@@ -16,7 +16,7 @@ namespace chonkengine::cli {
 struct Options {
     bool help_requested = false;
 
-    EngineOptions engine;
+    EngineOptions engine = serve::default_app_engine_options();
     std::string prompt;
     std::filesystem::path messages_path;
 

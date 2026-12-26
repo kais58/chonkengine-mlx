@@ -92,3 +92,10 @@ if(NOT CHONKENGINE_CPU_ONLY)
     add_test(NAME block_verify COMMAND test_block_verify)
   endif()
 endif()
+
+if(CHONKENGINE_MLX)
+  add_test(NAME mlx_inference COMMAND ${CMAKE_COMMAND} -E env
+    CHONKENGINE_TEST_CLI=$<TARGET_FILE:chonkengine>
+    CHONKENGINE_TEST_SERVE=$<TARGET_FILE:chonkengine-serve>
+    ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_mlx.py)
+endif()

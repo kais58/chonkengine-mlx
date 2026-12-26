@@ -114,10 +114,17 @@ int main(int argc, char** argv) {
         chonkengine::serve::GenerationService service(options);
         const chonkengine::LoadSummary load     = service.load_summary();
         const chonkengine::MemorySummary memory = service.memory_summary();
+#ifdef CHONKENGINE_MLX
+        logger->info("engine ready: {} ({:.1f} s), {:.2f} GiB language + {:.2f} GiB vision weights",
+                     load.model_name, load.load_seconds,
+                     double(memory.dense_weight_bytes + memory.expert_weight_bytes) / kGiB,
+                     double(memory.vision_weight_bytes) / kGiB);
+#else
         logger->info("engine ready: {} ({:.1f} s), VRAM {:.2f} GiB weights + {:.2f} GiB state/ws",
                      load.model_name, load.load_seconds,
                      double(memory.dense_weight_bytes + memory.expert_weight_bytes) / kGiB,
                      double(memory.state_bytes + memory.workspace_bytes) / kGiB);
+#endif
 
         if (!stopping()) {
             using Clock          = std::chrono::steady_clock;

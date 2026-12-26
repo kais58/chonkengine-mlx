@@ -1,5 +1,14 @@
 # chonkengine-dual-sparks
 
+## Apple Silicon
+
+This fork adds an MLX backend for the C++ CLI and OpenAI-compatible server.
+[Set up MLX on a Mac](docs/mlx.md) to run Mistral 5 Nano with the mixed-precision
+oQ3e checkpoint. Start with 64 GiB of unified memory and 55 GiB of free disk space.
+The performance numbers and tuning options below apply to the NVIDIA backend.
+
+## NVIDIA
+
 A C++20 and CUDA inference engine for Mistral 5 Nano (`mistralai/NemoChonk-Nano-95B-A7B-Preview`). It runs the model across two NVIDIA DGX Sparks with a 1M-token context and serves an OpenAI-compatible API. It also runs on one Blackwell GPU with enough memory.
 
 - **Fast on two Sparks:** about 139 tokens/s for one user (120 to 127 tokens/s even at 215K context), 336 tokens/s in total for eight (up to 341 peak).

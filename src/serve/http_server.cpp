@@ -496,10 +496,15 @@ void HttpServer::handle_get_server_info(const httplib::Request&, httplib::Respon
         {"tp_rank", options_.engine.tp_rank},
         {"enable_cache_report", true},
         {"enable_hierarchical_cache", false},
-        {"enable_session_radix_cache", true},
         {"reasoning_parser", "mistral5"},
         {"tool_call_parser", "mistral"},
+#ifdef CHONKENGINE_MLX
+        {"enable_session_radix_cache", false},
+        {"version", "chonkengine-mlx"},
+#else
+        {"enable_session_radix_cache", true},
         {"version", "chonkengine-tp2"},
+#endif
     };
     res.status = 200;
     res.set_content(info.dump(), "application/json");

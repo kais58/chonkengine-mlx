@@ -12,6 +12,20 @@
 
 namespace chonkengine::serve {
 
+inline EngineOptions default_app_engine_options() {
+    EngineOptions options;
+#ifdef CHONKENGINE_MLX
+    options.max_context = 8192;
+    options.prefill_chunk = 256;
+    options.max_running_requests = 1;
+    options.enable_vision = false;
+    options.speculative.backend = SpeculativeBackend::None;
+    options.kv_cache = KvCacheStorage::BF16;
+    options.use_cuda_graph = false;
+#endif
+    return options;
+}
+
 enum class LogLevel : std::uint8_t { Trace, Debug, Info, Warning, Error, Critical, Off };
 
 [[nodiscard]] LogLevel parse_log_level(std::string_view value);

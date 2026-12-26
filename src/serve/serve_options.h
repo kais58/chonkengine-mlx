@@ -24,7 +24,7 @@ inline constexpr std::uint32_t kDefaultServeMaxPending = 128;
 inline constexpr std::uint32_t kDefaultServeTimeoutMs  = 600000;
 
 [[nodiscard]] inline EngineOptions default_serve_engine_options() {
-    EngineOptions options;
+    EngineOptions options = default_app_engine_options();
     options.max_pending_requests = kDefaultServeMaxPending;
     options.pending_timeout_ms   = kDefaultServeTimeoutMs;
     return options;

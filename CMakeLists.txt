@@ -1,12 +1,21 @@
 # Modified for chonkengine-dual-sparks from qwengine-dual-sparks/CMakeLists.txt. See NOTICE.
 cmake_minimum_required(VERSION 3.28)
 
+option(CHONKENGINE_MLX "Run the engine on Apple Silicon with MLX" OFF)
 option(CHONKENGINE_CPU_ONLY "Build CPU-only libraries and tests without CUDA" OFF)
 option(CHONKENGINE_SMOKE_ONLY "Build core + kernels + model forward + smoke/kernel tests only" OFF)
 option(CHONKENGINE_BUILD_TESTS "Build chonkengine tests" OFF)
 option(CHONKENGINE_BUILD_BENCH "Build chonkengine-bench" ON)
 
-if(NOT CHONKENGINE_CPU_ONLY)
+if(CHONKENGINE_MLX)
+  if(CHONKENGINE_CPU_ONLY OR CHONKENGINE_SMOKE_ONLY)
+    message(FATAL_ERROR "MLX cannot be combined with CPU_ONLY or SMOKE_ONLY")
+  endif()
+  set(CHONKENGINE_BUILD_BENCH OFF)
+  add_compile_definitions(CHONKENGINE_MLX=1)
+endif()
+
+if(NOT CHONKENGINE_CPU_ONLY AND NOT CHONKENGINE_MLX)
   # chonkengine targets NVIDIA Blackwell GPUs: sm_121a (DGX Spark / GB10) and sm_120a (RTX PRO 6000 / 5090).
   # Set and validate the architecture before CUDA compiler detection.
   if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
@@ -44,9 +53,16 @@ else()
   project(chonkengine LANGUAGES C CXX)
 endif()
 
+if(CHONKENGINE_MLX)
+  if(NOT APPLE OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")
+    message(FATAL_ERROR "The MLX backend requires native arm64 macOS")
+  endif()
+  find_package(Python3 3.11...<3.14 REQUIRED COMPONENTS Interpreter)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-if(NOT CHONKENGINE_CPU_ONLY)
+if(CMAKE_CUDA_COMPILER_LOADED)
   set(CMAKE_CUDA_STANDARD 20)
   set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 endif()
@@ -62,7 +78,7 @@ endif()
 
 include(cmake/Dependencies.cmake)
 
-if(NOT CHONKENGINE_CPU_ONLY)
+if(CMAKE_CUDA_COMPILER_LOADED)
   # Host dispatch is shared by every architecture in a fat binary. Use GB10
   # schedules only when the executable cannot also run on sm_120a.
   if("121a" IN_LIST CMAKE_CUDA_ARCHITECTURES AND NOT "120a" IN_LIST CMAKE_CUDA_ARCHITECTURES)

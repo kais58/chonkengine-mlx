@@ -163,6 +163,11 @@ void print_summary(const chonkengine::GenerationResult& result,
         }
     }
 
+#ifdef CHONKENGINE_MLX
+    print_metric("dense weights (MLX)", format_gib(memory.dense_weight_bytes));
+    print_metric("expert weights (MLX)", format_gib(memory.expert_weight_bytes));
+    print_metric("vision weights (MLX)", format_gib(memory.vision_weight_bytes));
+#else
     print_metric("dense weights (vram)", format_gib(memory.dense_weight_bytes));
     print_metric("mxfp4 experts (vram)", format_gib(memory.expert_weight_bytes));
     print_metric("vision weights (vram)", format_gib(memory.vision_weight_bytes));
@@ -170,6 +175,7 @@ void print_summary(const chonkengine::GenerationResult& result,
     print_metric("workspace (vram)", format_gib(memory.workspace_bytes));
     print_metric("host embedding (ram)", format_gib(memory.host_embed_bytes));
     print_metric("host pinned", format_gib(memory.host_pinned_bytes));
+#endif
 }
 
 } // namespace
