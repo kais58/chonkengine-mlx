@@ -98,4 +98,5 @@ if(CHONKENGINE_MLX)
     CHONKENGINE_TEST_CLI=$<TARGET_FILE:chonkengine>
     CHONKENGINE_TEST_SERVE=$<TARGET_FILE:chonkengine-serve>
     ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_mlx.py)
+  add_test(NAME mlx_prefix_limit COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_prefix_limit.py)
 endif()

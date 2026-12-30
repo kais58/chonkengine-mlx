@@ -16,6 +16,7 @@ from mlx.utils import tree_flatten, tree_map
 from omlx.patches.mistral_large5.config import ModelConfig
 from omlx.patches.mistral_large5.loading import _load_shard, _quantize_model_for_weights
 from omlx.patches.mistral_large5.model import Model
+from prefix_limit import prefix_limit, save_point
 
 VOCAB = 262144
 
@@ -165,7 +166,7 @@ class Decode:
         self.prompt = request["prompt"]
         self.offset = self.prefix.restore(self.prompt, self.cache) if self.prefix else 0
         chunk = request["chunk"]
-        self.save_at = min(len(self.prompt) - 1, 8192) // chunk * chunk
+        self.save_at = save_point(len(self.prompt), chunk, prefix_limit())
         self.token = None
         self.stats = dict(plain=0, rounds=0, accepted=0)
         if request["images"]:

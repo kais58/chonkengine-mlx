@@ -94,7 +94,9 @@ head and reclaim memory.
 - The defaults are `--ctx 8192` and `--prefill-chunk 256`. The context includes
   generated tokens. Monitor memory pressure before raising either value.
 - The worker retains one text prefix checkpoint at a complete prefill chunk
-  boundary, up to 8,192 tokens. A subsequent prompt must match that prefix
+  boundary, up to 32,768 tokens (`CHONKENGINE_MLX_PREFIX_LIMIT` overrides the
+  bound; the checkpoint is an extra copy of the cache, so measure peak memory
+  with `scripts/measure_prefix_reuse.py` before raising it). A subsequent prompt must match that prefix
   and have at least one additional token to reuse it. Images bypass this cache.
 - The worker uses the [oMLX Mistral Large 5 model and loader](https://github.com/jundot/omlx/tree/396847114fd1b39a91ce0d2ccf8a07c5283b6a6a/omlx/patches/mistral_large5)
   and [MLX LM samplers](https://github.com/ml-explore/mlx-lm/tree/0d4d3d04f8ab7ce4a51e7209e8615755a48ba94d).
