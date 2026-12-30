@@ -16,6 +16,10 @@ from mlx.utils import tree_flatten, tree_map
 from omlx.patches.mistral_large5.config import ModelConfig
 from omlx.patches.mistral_large5.loading import _load_shard, _quantize_model_for_weights
 from omlx.patches.mistral_large5.model import Model
+
+# worker.cpp starts this file with python -I, which leaves its folder out of
+# sys.path. Append it, so installed packages win over any file placed here.
+sys.path.append(str(Path(__file__).resolve().parent))
 from prefix_limit import prefix_limit, save_point
 
 VOCAB = 262144
