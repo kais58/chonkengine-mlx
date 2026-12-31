@@ -29,16 +29,23 @@ def rss_gib(pid):
     return total / (1024 * 1024)
 
 
+def served_model(base_url, timeout):
+    """The server's own name for its model; /v1/models would list aliases too."""
+    with urllib.request.urlopen(base_url + "/get_server_info", timeout=timeout) as resp:
+        return json.load(resp)["served_model_name"]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base-url", default="http://127.0.0.1:8002")
-    ap.add_argument("--model", default="")
+    ap.add_argument("--model", default="", help="model name to request (default: ask the server)")
     ap.add_argument("--server-pid", type=int, required=True)
     ap.add_argument("--steps", type=int, default=14)
     ap.add_argument("--step-tokens", type=int, default=3000, help="approximate new prompt tokens per step")
     ap.add_argument("--max-tokens", type=int, default=32)
     ap.add_argument("--timeout", type=int, default=1200)
     args = ap.parse_args()
+    model = args.model or served_model(args.base_url, args.timeout)
 
     peak = [0.0]
     stop = threading.Event()
@@ -55,9 +62,7 @@ def main():
     for step in range(args.steps):
         filler = " ".join(f"step{step}-w{i}" for i in range(int(args.step_tokens / 3)))
         messages.append({"role": "user", "content": f"Tool result {step}: {filler}\nReply with OK."})
-        body = {"messages": messages, "max_tokens": args.max_tokens, "temperature": 0}
-        if args.model:
-            body["model"] = args.model
+        body = {"model": model, "messages": messages, "max_tokens": args.max_tokens, "temperature": 0}
         req = urllib.request.Request(args.base_url + "/v1/chat/completions", json.dumps(body).encode(),
                                      {"Content-Type": "application/json"})
         start = time.time()
